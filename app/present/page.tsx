@@ -1,9 +1,9 @@
 "use client";
 
-import { Maximize, Minimize, PencilLine } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize, Minimize, PencilLine } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Board } from "@/components/board/board";
 import { useFlutter } from "@/components/board/use-flutter";
@@ -132,6 +132,19 @@ export default function Present() {
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
+  // Step an active sequence (arrow keys or edge taps). The step is written
+  // back to the shared program (re-anchored at now), so every tab flips
+  // together. The updater re-checks the kind against the stored value at call
+  // time.
+  const step = useCallback(
+    (direction: 1 | -1) => {
+      setProgram((previous) =>
+        previous.kind === "sequence" ? stepSequence(previous, direction, Date.now()) : previous,
+      );
+    },
+    [setProgram],
+  );
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -142,9 +155,6 @@ export default function Present() {
         return;
       }
       if (event.key === "f" || event.key === "F") toggleFullscreen();
-      // Arrow keys step an active sequence. The step is written back to the
-      // shared program (re-anchored at now), so every tab flips together. The
-      // updater re-checks the kind against the stored value at call time.
       const direction =
         event.key === "ArrowRight" || event.key === "ArrowDown"
           ? 1
@@ -153,14 +163,12 @@ export default function Present() {
             : null;
       if (direction !== null) {
         event.preventDefault();
-        setProgram((previous) =>
-          previous.kind === "sequence" ? stepSequence(previous, direction, Date.now()) : previous,
-        );
+        step(direction);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, setProgram]);
+  }, [router, step]);
 
   return (
     <main
@@ -181,9 +189,43 @@ export default function Present() {
         {hydrated && <Board state={board} theme={theme} className="w-full" />}
       </div>
 
+      {/* Edge tap zones step the sequence — the natural input on a mounted
+          keyboardless display. They stay tappable while idle (the tap itself
+          wakes the chrome); only the chevron hint fades. */}
+      {program.kind === "sequence" && (
+        <>
+          <button
+            type="button"
+            aria-label="Previous scene"
+            onClick={() => step(-1)}
+            className="fixed inset-y-0 left-0 flex w-1/6 items-center justify-start pl-2 outline-none hover:bg-white/[3%] active:bg-white/[6%] focus-visible:bg-white/[3%]"
+          >
+            <ChevronLeft
+              className={cn(
+                "size-8 text-white/25 transition-opacity duration-500",
+                idle ? "opacity-0" : "opacity-100",
+              )}
+            />
+          </button>
+          <button
+            type="button"
+            aria-label="Next scene"
+            onClick={() => step(1)}
+            className="fixed inset-y-0 right-0 flex w-1/6 items-center justify-end pr-2 outline-none hover:bg-white/[3%] active:bg-white/[6%] focus-visible:bg-white/[3%]"
+          >
+            <ChevronRight
+              className={cn(
+                "size-8 text-white/25 transition-opacity duration-500",
+                idle ? "opacity-0" : "opacity-100",
+              )}
+            />
+          </button>
+        </>
+      )}
+
       <div
         className={cn(
-          "fixed right-4 bottom-4 flex items-center gap-2 transition-opacity duration-500",
+          "fixed right-4 bottom-4 z-10 flex items-center gap-2 transition-opacity duration-500",
           idle ? "pointer-events-none opacity-0" : "opacity-100",
         )}
       >

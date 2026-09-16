@@ -18,12 +18,13 @@ import {
   type HorizontalAlign,
   type VerticalAlign,
 } from "@/lib/layout";
-import { PRESETS, presetMessage, randomBoardText, type Preset } from "@/lib/presets";
+import { PRESETS, presetMessage, randomBoardText, type CustomPreset } from "@/lib/presets";
 import { DEFAULT_PROGRAM, renderProgram, type Program } from "@/lib/programs";
 import { STORAGE_KEYS } from "@/lib/storage";
 
 const EMPTY_HISTORY: ActiveMessage[] = [];
 const EMPTY_SCENES: ActiveMessage[] = [];
+const EMPTY_PRESETS: CustomPreset[] = [];
 const HISTORY_LIMIT = 8;
 
 export default function Home() {
@@ -44,6 +45,10 @@ export default function Home() {
   // Sequence scenes persist separately from the active program so the list
   // stays editable between plays (a running sequence holds its own copy).
   const [scenes, setScenes] = useLocalStorage<ActiveMessage[]>(STORAGE_KEYS.scenes, EMPTY_SCENES);
+  const [customPresets, setCustomPresets] = useLocalStorage<CustomPreset[]>(
+    STORAGE_KEYS.presets,
+    EMPTY_PRESETS,
+  );
   const [theme, setTheme] = useLocalStorage<BoardTheme>(STORAGE_KEYS.theme, "light");
 
   const size = BOARD_SIZES[sizeKey];
@@ -86,17 +91,23 @@ export default function Home() {
     setProgram({ kind: "message", message: renderProgram(program, Date.now()) });
   }
 
-  // Load a message into the composer and activate it in one step.
-  function applyMessage(message: ActiveMessage) {
+  // Load a message into the composer for editing, without touching the board.
+  function loadDraft(message: ActiveMessage) {
     setDraft(message.text);
     setAlign(message.align);
     setBlockAlign(message.blockAlign);
     setVAlign(message.vAlign);
+  }
+
+  // Load a message into the composer and activate it in one step.
+  function applyMessage(message: ActiveMessage) {
+    loadDraft(message);
     commit(message);
   }
 
-  function loadPreset(preset: Preset) {
-    applyMessage(presetMessage(preset));
+  function randomPreset() {
+    const pool = [...PRESETS.map(presetMessage), ...customPresets.map((c) => c.message)];
+    applyMessage(pool[Math.floor(Math.random() * pool.length)]);
   }
 
   function shuffle() {
@@ -117,6 +128,35 @@ export default function Home() {
     if (!draft.trim()) return;
     setScenes((previous) => [...previous, { text: draft, align, blockAlign, vAlign }]);
   }
+
+  function moveScene(index: number, delta: -1 | 1) {
+    setScenes((previous) => {
+      const target = index + delta;
+      if (target < 0 || target >= previous.length) return previous;
+      const next = [...previous];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
+  function savePreset(label: string) {
+    if (!draft.trim()) return;
+    setCustomPresets((previous) => [
+      ...previous,
+      { id: crypto.randomUUID(), label, message: { text: draft, align, blockAlign, vAlign } },
+    ]);
+  }
+
+  // Which chip a playing sequence is on: the displayed `message` is (by
+  // reference) one of the running program's scenes, so its position is the
+  // live index. Only highlight while the saved list still matches the running
+  // snapshot — after an edit, indices no longer correspond.
+  const liveIndex = program.kind === "sequence" ? program.scenes.indexOf(message) : -1;
+  const scenesMatchProgram =
+    program.kind === "sequence" &&
+    program.scenes.length === scenes.length &&
+    program.scenes.every((scene, index) => messagesEqual(scene, scenes[index]));
+  const activeSceneIndex = scenesMatchProgram && liveIndex >= 0 ? liveIndex : null;
 
   async function copyJson(): Promise<boolean> {
     try {
@@ -149,8 +189,8 @@ export default function Home() {
           layout={layout}
         />
         <BoardTools
-          onLoadPreset={loadPreset}
-          onRandom={() => loadPreset(PRESETS[Math.floor(Math.random() * PRESETS.length)])}
+          onLoadMessage={applyMessage}
+          onRandom={randomPreset}
           onShuffle={shuffle}
           onCopyJson={copyJson}
           sizeKey={sizeKey}
@@ -160,15 +200,22 @@ export default function Home() {
           soundOn={soundOn}
           onToggleSound={() => setSoundOn(!soundOn)}
           history={history}
-          onLoadHistory={applyMessage}
           onClearHistory={() => setHistory(EMPTY_HISTORY)}
           program={program}
           onActivateProgram={setProgram}
           onStopProgram={stopProgram}
+          canSaveDraft={draft.trim().length > 0}
           scenes={scenes}
+          activeSceneIndex={activeSceneIndex}
           onAddScene={addScene}
-          canAddScene={draft.trim().length > 0}
           onRemoveScene={(index) => setScenes((previous) => previous.filter((_, i) => i !== index))}
+          onMoveScene={moveScene}
+          onLoadScene={loadDraft}
+          customPresets={customPresets}
+          onSavePreset={savePreset}
+          onRemovePreset={(id) =>
+            setCustomPresets((previous) => previous.filter((preset) => preset.id !== id))
+          }
         />
       </main>
     </div>

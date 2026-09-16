@@ -13,6 +13,16 @@ export interface Preset {
   vAlign?: VerticalAlign;
 }
 
+/**
+ * A user-saved preset: a labeled message kept in localStorage. Unlike the
+ * built-in `Preset`, positions are always resolved (saved from a live draft).
+ */
+export interface CustomPreset {
+  id: string;
+  label: string;
+  message: ActiveMessage;
+}
+
 /** Sentinel character for a named color chip, for embedding in preset text. */
 function chip(id: string): string {
   return COLOR_CHIPS.find((c) => c.id === id)?.char ?? "";

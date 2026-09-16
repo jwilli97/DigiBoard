@@ -16,4 +16,6 @@ export const STORAGE_KEYS = {
   history: "digiboard:history",
   /** Saved sequence scenes (ActiveMessage[]), kept for editing between plays. */
   scenes: "digiboard:scenes",
+  /** User-saved presets (CustomPreset[]). */
+  presets: "digiboard:presets",
 } as const;

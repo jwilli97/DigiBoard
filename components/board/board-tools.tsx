@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookmarkPlus,
   CalendarClock,
   Check,
   Clock,
@@ -9,8 +10,6 @@ import {
   Dices,
   ListVideo,
   Moon,
-  Play,
-  Plus,
   Presentation,
   RotateCw,
   Shuffle,
@@ -19,26 +18,23 @@ import {
   Trash2,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { CountdownForm } from "@/components/board/countdown-form";
+import { PresetManager } from "@/components/board/preset-manager";
 import { SegmentedControl, type SegmentOption } from "@/components/board/segmented-control";
+import { SequencePanel } from "@/components/board/sequence-panel";
+import { GHOST, previewLabel } from "@/components/board/tool-shared";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { BOARD_SIZES, type BoardSizeKey, type BoardTheme } from "@/lib/board";
-import { isSpecialBit } from "@/lib/cells";
 import type { ActiveMessage } from "@/lib/layout";
-import { PRESETS, presetMessage, type Preset } from "@/lib/presets";
+import { PRESETS, presetMessage, type CustomPreset } from "@/lib/presets";
 import type { Program } from "@/lib/programs";
 
 /** How long each slide of the preset rotation holds. */
 const ROTATION_SECONDS = 10;
-
-const GHOST = "text-white/70 hover:bg-white/10 hover:text-white";
-const FIELD =
-  "h-8 rounded-md border-white/15 bg-white/5 px-2 text-sm text-white placeholder:text-white/30 [color-scheme:dark]";
 
 const LIVE_LABEL: Record<Exclude<Program["kind"], "message">, string> = {
   clock: "Clock",
@@ -52,8 +48,14 @@ const SIZE_OPTIONS: SegmentOption<BoardSizeKey>[] = [
   { value: "note", label: BOARD_SIZES.note.label },
 ];
 
+const CLOCK_FORMAT_OPTIONS: SegmentOption<"12h" | "24h">[] = [
+  { value: "12h", label: "12H" },
+  { value: "24h", label: "24H" },
+];
+
 interface BoardToolsProps {
-  onLoadPreset: (preset: Preset) => void;
+  /** Load a stored message (preset, history…) into the composer and show it. */
+  onLoadMessage: (message: ActiveMessage) => void;
   onRandom: () => void;
   onShuffle: () => void;
   onCopyJson: () => Promise<boolean>;
@@ -65,39 +67,35 @@ interface BoardToolsProps {
   soundOn: boolean;
   onToggleSound: () => void;
   history: ActiveMessage[];
-  onLoadHistory: (item: ActiveMessage) => void;
   onClearHistory: () => void;
   /** The active program; the "message" kind means nothing live is running. */
   program: Program;
   onActivateProgram: (program: Program) => void;
   /** Stop the live program, freezing the board on what it currently shows. */
   onStopProgram: () => void;
-  /** Saved sequence scenes, persisted so they survive reloads and replays. */
+  /** Whether the composer holds a non-empty draft (gates scene/preset saves). */
+  canSaveDraft: boolean;
+  /** Sequence scene list and its editing handlers (see SequencePanel). */
   scenes: ActiveMessage[];
-  /** Capture the composer's current draft as a new scene. */
+  activeSceneIndex: number | null;
   onAddScene: () => void;
-  canAddScene: boolean;
   onRemoveScene: (index: number) => void;
-}
-
-/** Readable one-line label for a stored message (special bits become a box). */
-function previewLabel(text: string): string {
-  const firstLine = text.split("\n")[0] ?? "";
-  const cleaned = [...firstLine]
-    .map((char) => (isSpecialBit(char) ? "□" : char))
-    .join("")
-    .trim();
-  return cleaned.length > 22 ? `${cleaned.slice(0, 22)}…` : cleaned || "□";
+  onMoveScene: (index: number, delta: -1 | 1) => void;
+  onLoadScene: (scene: ActiveMessage) => void;
+  /** User-saved presets and their handlers (see PresetManager). */
+  customPresets: CustomPreset[];
+  onSavePreset: (label: string) => void;
+  onRemovePreset: (id: string) => void;
 }
 
 /**
  * Everything quieter than composing: the message library (presets, random,
- * shuffle), live programs (clock, countdown, rotation), board settings (size,
- * theme, sound), utilities, and history. Grouped into two calm rows so the
- * composer above keeps the visual focus.
+ * shuffle), live programs (clock, countdown, rotation, sequence), board
+ * settings (size, theme, sound), utilities, and history. Grouped into calm
+ * rows so the composer above keeps the visual focus.
  */
 export function BoardTools({
-  onLoadPreset,
+  onLoadMessage,
   onRandom,
   onShuffle,
   onCopyJson,
@@ -108,26 +106,27 @@ export function BoardTools({
   soundOn,
   onToggleSound,
   history,
-  onLoadHistory,
   onClearHistory,
   program,
   onActivateProgram,
   onStopProgram,
+  canSaveDraft,
   scenes,
+  activeSceneIndex,
   onAddScene,
-  canAddScene,
   onRemoveScene,
+  onMoveScene,
+  onLoadScene,
+  customPresets,
+  onSavePreset,
+  onRemovePreset,
 }: BoardToolsProps) {
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [countdownOpen, setCountdownOpen] = useState(false);
-  const [target, setTarget] = useState("");
-  const [label, setLabel] = useState("");
-
   const [sequenceOpen, setSequenceOpen] = useState(false);
-  /** Per-scene hold as entered; blank means manual (arrow-key) stepping only. */
-  const [holdSeconds, setHoldSeconds] = useState("");
 
   async function handleCopy() {
     const ok = await onCopyJson();
@@ -137,22 +136,11 @@ export function BoardTools({
     copiedTimer.current = setTimeout(() => setCopied(false), 1500);
   }
 
-  function startCountdown() {
-    if (!target) return;
-    onActivateProgram({ kind: "countdown", target, label: label.trim() || undefined });
-    setCountdownOpen(false);
-  }
-
-  function playSequence() {
-    if (scenes.length === 0) return;
-    const seconds = Number.parseInt(holdSeconds, 10);
-    onActivateProgram({
-      kind: "sequence",
-      scenes,
-      index: 0,
-      advancedAt: Date.now(),
-      intervalSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : undefined,
-    });
+  function loadPresetById(value: string) {
+    const builtin = PRESETS.find((preset) => `preset:${preset.id}` === value);
+    if (builtin) onLoadMessage(presetMessage(builtin));
+    const custom = customPresets.find((preset) => `custom:${preset.id}` === value);
+    if (custom) onLoadMessage(custom.message);
   }
 
   return (
@@ -163,8 +151,7 @@ export function BoardTools({
           aria-label="Load a preset"
           value=""
           onChange={(event) => {
-            const preset = PRESETS.find((p) => p.id === event.target.value);
-            if (preset) onLoadPreset(preset);
+            loadPresetById(event.target.value);
             event.target.value = "";
           }}
           className="h-8 rounded-md border border-white/15 bg-white/5 px-2 text-sm text-white outline-none focus-visible:border-white/40"
@@ -172,12 +159,34 @@ export function BoardTools({
           <option value="" disabled>
             Presets…
           </option>
-          {PRESETS.map((preset) => (
-            <option key={preset.id} value={preset.id} className="bg-neutral-900">
-              {preset.label}
-            </option>
-          ))}
+          <optgroup label="Built in" className="bg-neutral-900">
+            {PRESETS.map((preset) => (
+              <option key={preset.id} value={`preset:${preset.id}`} className="bg-neutral-900">
+                {preset.label}
+              </option>
+            ))}
+          </optgroup>
+          {customPresets.length > 0 && (
+            <optgroup label="Yours" className="bg-neutral-900">
+              {customPresets.map((preset) => (
+                <option key={preset.id} value={`custom:${preset.id}`} className="bg-neutral-900">
+                  {preset.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Save draft as preset"
+          aria-expanded={presetsOpen}
+          onClick={() => setPresetsOpen(!presetsOpen)}
+          className={GHOST}
+        >
+          <BookmarkPlus />
+        </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onRandom} className={GHOST}>
           <Dices />
           Random
@@ -194,11 +203,25 @@ export function BoardTools({
           size="sm"
           variant="ghost"
           className={GHOST}
-          onClick={() => onActivateProgram({ kind: "clock", format: "12h" })}
+          onClick={() =>
+            onActivateProgram({
+              kind: "clock",
+              format: program.kind === "clock" ? program.format : "12h",
+            })
+          }
         >
           <Clock3 />
           Clock
         </Button>
+        {program.kind === "clock" && (
+          <SegmentedControl
+            label="Clock format"
+            labelHidden
+            value={program.format}
+            onChange={(format) => onActivateProgram({ kind: "clock", format })}
+            options={CLOCK_FORMAT_OPTIONS}
+          />
+        )}
         <Button
           type="button"
           size="sm"
@@ -218,7 +241,7 @@ export function BoardTools({
           onClick={() =>
             onActivateProgram({
               kind: "rotation",
-              messages: PRESETS.map(presetMessage),
+              messages: [...PRESETS.map(presetMessage), ...customPresets.map((c) => c.message)],
               intervalSeconds: ROTATION_SECONDS,
             })
           }
@@ -256,89 +279,36 @@ export function BoardTools({
         )}
       </div>
 
+      {presetsOpen && (
+        <PresetManager
+          customPresets={customPresets}
+          canSave={canSaveDraft}
+          onSave={onSavePreset}
+          onRemove={onRemovePreset}
+          onLoad={onLoadMessage}
+        />
+      )}
+
       {countdownOpen && (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            startCountdown();
+        <CountdownForm
+          onActivate={(next) => {
+            onActivateProgram(next);
+            setCountdownOpen(false);
           }}
-        >
-          <Input
-            type="datetime-local"
-            aria-label="Count down to"
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            className={`${FIELD} w-auto`}
-          />
-          <Input
-            aria-label="Countdown label"
-            placeholder="LABEL (OPTIONAL)"
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            className={`${FIELD} w-44 font-mono uppercase`}
-          />
-          <Button type="submit" size="sm" variant="ghost" disabled={!target} className={GHOST}>
-            Start
-          </Button>
-        </form>
+        />
       )}
 
       {sequenceOpen && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={onAddScene}
-            disabled={!canAddScene}
-            className={GHOST}
-          >
-            <Plus />
-            Add scene
-          </Button>
-          {scenes.map((scene, index) => (
-            <span
-              key={`${scene.text}-${index}`}
-              title={scene.text}
-              className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 py-0.5 pr-0.5 pl-2.5 font-mono text-xs text-white/70"
-            >
-              <span className="max-w-[10rem] truncate">
-                {index + 1} {previewLabel(scene.text)}
-              </span>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={`Remove scene ${index + 1}`}
-                onClick={() => onRemoveScene(index)}
-                className="text-white/40 hover:bg-white/10 hover:text-white"
-              >
-                <X />
-              </Button>
-            </span>
-          ))}
-          {scenes.length > 0 && (
-            <>
-              <Input
-                type="number"
-                min={1}
-                aria-label="Seconds per scene (blank for manual stepping)"
-                placeholder="MANUAL"
-                value={holdSeconds}
-                onChange={(event) => setHoldSeconds(event.target.value)}
-                className={`${FIELD} w-24 font-mono`}
-              />
-              <Button type="button" size="sm" variant="ghost" onClick={playSequence} className={GHOST}>
-                <Play />
-                Play
-              </Button>
-              <span className="text-xs text-white/40">
-                Blank hold time steps with ← → in Present
-              </span>
-            </>
-          )}
-        </div>
+        <SequencePanel
+          scenes={scenes}
+          activeSceneIndex={activeSceneIndex}
+          onAddScene={onAddScene}
+          canAddScene={canSaveDraft}
+          onRemoveScene={onRemoveScene}
+          onMoveScene={onMoveScene}
+          onLoadScene={onLoadScene}
+          onActivate={onActivateProgram}
+        />
       )}
 
       {/* Board settings and utilities */}
@@ -396,7 +366,7 @@ export function BoardTools({
             <button
               key={`${item.text}-${index}`}
               type="button"
-              onClick={() => onLoadHistory(item)}
+              onClick={() => onLoadMessage(item)}
               title={item.text}
               className="max-w-[12rem] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs text-white/70 hover:bg-white/10 hover:text-white"
             >
