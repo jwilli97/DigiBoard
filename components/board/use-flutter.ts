@@ -99,7 +99,9 @@ export function useFlutter(board: BoardState, enabled: boolean, active = true) {
     if (!enabled || document.hidden || boardsEqual(previous, board)) return;
     const span = flapWindow(previous, board);
     if (!span) return;
-    if (isSingleTick(previous, board)) {
+    // A zero-length window also means one flap (e.g. chip → A, which isn't a
+    // single tick by raw cell): a flutter would stack all its ticks into a pop.
+    if (isSingleTick(previous, board) || span.endMs === span.startMs) {
       playClick(span.startMs);
       return;
     }

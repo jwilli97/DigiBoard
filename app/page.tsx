@@ -144,7 +144,9 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-1 items-center justify-center bg-black p-4 font-sans text-white sm:p-8">
+    // Top-aligned, not centered: the tab panels differ in height, and centering
+    // would move the board on every tab switch.
+    <div className="flex flex-1 items-start justify-center bg-black p-4 font-sans text-white sm:p-8">
       <main className="flex w-full max-w-4xl flex-col gap-4">
         <EditorHeader
           sizeKey={sizeKey}

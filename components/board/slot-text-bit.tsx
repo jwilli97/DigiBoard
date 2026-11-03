@@ -68,17 +68,23 @@ export function SlotTextBit({ value, fromGlyph, delay = 0, options, instant }: S
   const [flap, setFlap] = useState({ glyph: fromGlyph ?? value, landing: true });
   // Tracks what's currently on screen without retriggering the roll effect.
   const shownRef = useRef(fromGlyph ?? value);
+  // The glyph the last roll was heading for, which differs from what's shown
+  // while that roll is still in progress.
+  const targetRef = useRef(value);
 
   useEffect(() => {
+    const previousTarget = targetRef.current;
+    targetRef.current = value;
     if (instant || value === shownRef.current) return;
 
     // Adjacent glyphs — a clock minute ticking 5 → 6, a countdown second
     // dropping 4 → 3 — advance with a single flap, like a real wheel would.
-    // Anything farther away gets the full theatrical roll.
-    const spins =
-      wheelDistance(shownRef.current, value) === 1
-        ? 0
-        : FLAP_BASE_SPINS + Math.floor(Math.random() * FLAP_SPIN_VARIANCE);
+    // Anything farther away gets the full theatrical roll. The previous target
+    // counts too: a full roll outlasts a one-second tick, so measuring only from
+    // the mid-roll glyph would restart the roll each second and never land.
+    const adjacent =
+      wheelDistance(shownRef.current, value) === 1 || wheelDistance(previousTarget, value) === 1;
+    const spins = adjacent ? 0 : FLAP_BASE_SPINS + Math.floor(Math.random() * FLAP_SPIN_VARIANCE);
     const sequence = flapSequence(shownRef.current, value, spins);
 
     let cancelled = false;
