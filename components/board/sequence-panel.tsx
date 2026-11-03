@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Play, Plus, X } from "lucide-react";
 import { useState } from "react";
 
-import { FIELD, GHOST, previewLabel } from "@/components/board/tool-shared";
+import { CHIP, FIELD, GHOST, previewLabel } from "@/components/board/tool-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActiveMessage } from "@/lib/layout";
@@ -26,7 +26,7 @@ interface SequencePanelProps {
   onActivate: (program: Program) => void;
 }
 
-/** Inline row for building and playing a scene sequence. */
+/** Scene builder for the sequence program: the scene list, then playback. */
 export function SequencePanel({
   scenes,
   activeSceneIndex,
@@ -53,70 +53,76 @@ export function SequencePanel({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        onClick={onAddScene}
-        disabled={!canAddScene}
-        className={GHOST}
-      >
-        <Plus />
-        Add scene
-      </Button>
-      {scenes.map((scene, index) => (
-        <span
-          key={`${scene.text}-${index}`}
-          className={cn(
-            "flex items-center rounded-full border border-white/10 bg-white/5 py-0.5 pr-0.5 pl-1.5 font-mono text-xs text-white/70",
-            index === activeSceneIndex && "border-emerald-400/60 text-white",
-          )}
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={onAddScene}
+          disabled={!canAddScene}
+          className={GHOST}
         >
-          <button
-            type="button"
-            title={`${scene.text}\n\nLoad into composer`}
-            onClick={() => onLoadScene(scene)}
-            className="max-w-[10rem] truncate rounded-full px-1 hover:text-white"
+          <Plus />
+          Add scene
+        </Button>
+        {!canAddScene && scenes.length === 0 && (
+          <span className="text-xs text-white/40">Type a message to add it as a scene</span>
+        )}
+        {scenes.map((scene, index) => (
+          <span
+            key={`${scene.text}-${index}`}
+            className={cn(
+              CHIP,
+              "flex items-center py-0.5 pr-0.5 pl-1.5",
+              index === activeSceneIndex && "border-emerald-400/60 text-white",
+            )}
           >
-            {index + 1} {previewLabel(scene.text)}
-          </button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label={`Move scene ${index + 1} earlier`}
-            disabled={index === 0}
-            onClick={() => onMoveScene(index, -1)}
-            className="text-white/40 hover:bg-white/10 hover:text-white"
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label={`Move scene ${index + 1} later`}
-            disabled={index === scenes.length - 1}
-            onClick={() => onMoveScene(index, 1)}
-            className="text-white/40 hover:bg-white/10 hover:text-white"
-          >
-            <ChevronRight />
-          </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label={`Remove scene ${index + 1}`}
-            onClick={() => onRemoveScene(index)}
-            className="text-white/40 hover:bg-white/10 hover:text-white"
-          >
-            <X />
-          </Button>
-        </span>
-      ))}
+            <button
+              type="button"
+              title={`${scene.text}\n\nLoad into composer`}
+              onClick={() => onLoadScene(scene)}
+              className="max-w-[10rem] truncate rounded-full px-1 hover:text-white"
+            >
+              {index + 1} {previewLabel(scene.text)}
+            </button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Move scene ${index + 1} earlier`}
+              disabled={index === 0}
+              onClick={() => onMoveScene(index, -1)}
+              className="text-white/40 hover:bg-white/10 hover:text-white"
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Move scene ${index + 1} later`}
+              disabled={index === scenes.length - 1}
+              onClick={() => onMoveScene(index, 1)}
+              className="text-white/40 hover:bg-white/10 hover:text-white"
+            >
+              <ChevronRight />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Remove scene ${index + 1}`}
+              onClick={() => onRemoveScene(index)}
+              className="text-white/40 hover:bg-white/10 hover:text-white"
+            >
+              <X />
+            </Button>
+          </span>
+        ))}
+      </div>
       {scenes.length > 0 && (
-        <>
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             type="number"
             min={1}
@@ -133,7 +139,7 @@ export function SequencePanel({
           <span className="text-xs text-white/40">
             Blank hold time steps with ← → or edge taps in Present
           </span>
-        </>
+        </div>
       )}
     </div>
   );

@@ -3,7 +3,13 @@
 import { useEffect, useRef } from "react";
 
 import { DEFAULT_STAGGER_STEP } from "@/components/board/board";
+import {
+  FLAP_BASE_SPINS,
+  FLAP_INTERVAL,
+  FLAP_SPIN_VARIANCE,
+} from "@/components/board/slot-text-bit";
 import { boardsEqual, type BoardState } from "@/lib/board";
+import { isBlankBit, isColorChip } from "@/lib/cells";
 import { wheelDistance } from "@/lib/charset";
 import { playClick, playFlutter, unlockSound } from "@/lib/sound";
 
@@ -18,17 +24,51 @@ export function isSingleTick(prev: BoardState, next: BoardState): boolean {
   );
 }
 
+/** The most glyphs a full roll steps through before landing (see SlotTextBit). */
+const MAX_ROLL_STEPS = FLAP_BASE_SPINS + FLAP_SPIN_VARIANCE - 1;
+
 /**
- * Stagger delay (ms) before the earliest changed cell starts flapping, matching
- * the diagonal sweep the Board applies — so a click sounds when its flap moves.
+ * The glyph a text tile rolls from or to: fillers show a blank face, and a
+ * chip turning back into text rolls on from blank (see Bit).
  */
-function firstChangeDelay(prev: BoardState, next: BoardState): number {
-  let earliest = Number.POSITIVE_INFINITY;
+function faceGlyph(cell: string): string {
+  return isBlankBit(cell) || isColorChip(cell) ? " " : cell;
+}
+
+/**
+ * How many glyphs a cell steps through after its stagger: none if its face
+ * doesn't visibly change, one flap for an adjacent glyph, and otherwise the
+ * longest possible roll — rolls are randomized, so the sound covers the
+ * slowest one rather than risk ending while a flap is still turning.
+ */
+function flapSteps(before: string, after: string): number | null {
+  if (isColorChip(after)) return MAX_ROLL_STEPS;
+  const distance = wheelDistance(faceGlyph(before), faceGlyph(after));
+  if (distance === 0) return null;
+  return distance === 1 ? 0 : MAX_ROLL_STEPS;
+}
+
+/**
+ * When the changed cells' flaps start and stop moving, in ms from now, so the
+ * sound spans the visible motion instead of a fixed burst. Null when nothing
+ * visibly moves (e.g. cells a resized board adds mount without rolling).
+ */
+export function flapWindow(
+  prev: BoardState,
+  next: BoardState,
+): { startMs: number; endMs: number } | null {
+  let startMs = Number.POSITIVE_INFINITY;
+  let endMs = 0;
   next.cells.forEach((cell, index) => {
-    if (cell === prev.cells[index]) return;
-    earliest = Math.min(earliest, Math.floor(index / next.columns) + (index % next.columns));
+    const before = prev.cells[index];
+    if (before === undefined || cell === before) return;
+    const steps = flapSteps(before, cell);
+    if (steps === null) return;
+    const delay = (Math.floor(index / next.columns) + (index % next.columns)) * DEFAULT_STAGGER_STEP;
+    startMs = Math.min(startMs, delay);
+    endMs = Math.max(endMs, delay + steps * FLAP_INTERVAL);
   });
-  return Number.isFinite(earliest) ? earliest * DEFAULT_STAGGER_STEP : 0;
+  return Number.isFinite(startMs) ? { startMs, endMs } : null;
 }
 
 /**
@@ -57,10 +97,12 @@ export function useFlutter(board: BoardState, enabled: boolean, active = true) {
     // and with a composer and a /present tab open, every change would sound
     // twice.
     if (!enabled || document.hidden || boardsEqual(previous, board)) return;
+    const span = flapWindow(previous, board);
+    if (!span) return;
     if (isSingleTick(previous, board)) {
-      playClick(firstChangeDelay(previous, board));
+      playClick(span.startMs);
       return;
     }
-    playFlutter();
+    playFlutter(span.startMs, span.endMs - span.startMs);
   }, [board, enabled, active]);
 }

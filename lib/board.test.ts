@@ -4,6 +4,7 @@ import {
   BLANK,
   BOARD_SIZES,
   boardsEqual,
+  boardToText,
   cellIndex,
   createEmptyBoard,
 } from "@/lib/board";
@@ -43,5 +44,23 @@ describe("boardsEqual", () => {
 
   it("is false when dimensions differ", () => {
     expect(boardsEqual(createEmptyBoard(2, 2), createEmptyBoard(2, 3))).toBe(false);
+  });
+});
+
+describe("boardToText", () => {
+  const board = {
+    rows: 3,
+    columns: 3,
+    cells: ["H", "I", " ", " ", " ", " ", "*", " ", " "],
+  };
+
+  it("joins rows with newlines and trims trailing blanks and rows", () => {
+    expect(boardToText(board, (cell) => cell)).toBe("HI\n\n*");
+    const topOnly = { ...board, cells: ["H", "I", " ", " ", " ", " ", " ", " ", " "] };
+    expect(boardToText(topOnly, (cell) => cell)).toBe("HI");
+  });
+
+  it("describes cells through the mapper", () => {
+    expect(boardToText(board, (cell) => (cell === "*" ? "star" : cell))).toBe("HI\n\nstar");
   });
 });

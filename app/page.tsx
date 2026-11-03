@@ -3,12 +3,18 @@
 import { useMemo, useState } from "react";
 
 import { Board } from "@/components/board/board";
-import { BoardTools } from "@/components/board/board-tools";
 import { Composer } from "@/components/board/composer";
+import { EditorHeader } from "@/components/board/editor-header";
+import { EditorTabs, type EditorTab } from "@/components/board/editor-tabs";
+import { LibraryPanel } from "@/components/board/library-panel";
+import { LivePanel } from "@/components/board/live-panel";
+import { LiveStatus } from "@/components/board/live-status";
 import { useFlutter } from "@/components/board/use-flutter";
+import { useHydrated } from "@/components/board/use-hydrated";
+import { useCustomPresets, useHistory, useScenes } from "@/components/board/use-library";
 import { useLocalStorage } from "@/components/board/use-local-storage";
 import { useProgramMessage } from "@/components/board/use-program-message";
-import { boardsEqual, BOARD_SIZES, type BoardSizeKey, type BoardTheme } from "@/lib/board";
+import { boardsEqual, BOARD_SIZES } from "@/lib/board";
 import {
   DEFAULT_MESSAGE,
   layoutMessage,
@@ -18,38 +24,30 @@ import {
   type HorizontalAlign,
   type VerticalAlign,
 } from "@/lib/layout";
-import { PRESETS, presetMessage, randomBoardText, type CustomPreset } from "@/lib/presets";
-import { DEFAULT_PROGRAM, renderProgram, type Program } from "@/lib/programs";
-import { STORAGE_KEYS } from "@/lib/storage";
-
-const EMPTY_HISTORY: ActiveMessage[] = [];
-const EMPTY_SCENES: ActiveMessage[] = [];
-const EMPTY_PRESETS: CustomPreset[] = [];
-const HISTORY_LIMIT = 8;
+import { PRESETS, presetMessage, randomBoardText } from "@/lib/presets";
+import { autoAdvanceLabel, DEFAULT_PROGRAM, renderProgram } from "@/lib/programs";
+import { READERS, STORAGE_KEYS } from "@/lib/storage";
+import { cn } from "@/lib/utils";
 
 export default function Home() {
   const [draft, setDraft] = useState(DEFAULT_MESSAGE.text);
   const [align, setAlign] = useState<HorizontalAlign>(DEFAULT_MESSAGE.align);
   const [blockAlign, setBlockAlign] = useState<HorizontalAlign>(DEFAULT_MESSAGE.blockAlign);
   const [vAlign, setVAlign] = useState<VerticalAlign>(DEFAULT_MESSAGE.vAlign);
+  const draftMessage: ActiveMessage = { text: draft, align, blockAlign, vAlign };
+  // Which editor tab is open. Deliberately not persisted: a reload should
+  // land on composing, the common case.
+  const [tab, setTab] = useState<EditorTab>("message");
 
   // The active program, size, and theme live in localStorage so a /present tab
   // on the same device mirrors this one (and the board survives reloads).
-  const [program, setProgram] = useLocalStorage<Program>(STORAGE_KEYS.program, DEFAULT_PROGRAM);
-  const [sizeKey, setSizeKey] = useLocalStorage<BoardSizeKey>(STORAGE_KEYS.size, "flagship");
-  const [history, setHistory] = useLocalStorage<ActiveMessage[]>(
-    STORAGE_KEYS.history,
-    EMPTY_HISTORY,
-  );
-  const [soundOn, setSoundOn] = useLocalStorage<boolean>(STORAGE_KEYS.sound, false);
-  // Sequence scenes persist separately from the active program so the list
-  // stays editable between plays (a running sequence holds its own copy).
-  const [scenes, setScenes] = useLocalStorage<ActiveMessage[]>(STORAGE_KEYS.scenes, EMPTY_SCENES);
-  const [customPresets, setCustomPresets] = useLocalStorage<CustomPreset[]>(
-    STORAGE_KEYS.presets,
-    EMPTY_PRESETS,
-  );
-  const [theme, setTheme] = useLocalStorage<BoardTheme>(STORAGE_KEYS.theme, "light");
+  const [program, setProgram] = useLocalStorage(STORAGE_KEYS.program, DEFAULT_PROGRAM, READERS.program);
+  const [sizeKey, setSizeKey] = useLocalStorage(STORAGE_KEYS.size, "flagship", READERS.size);
+  const [soundOn, setSoundOn] = useLocalStorage(STORAGE_KEYS.sound, false, READERS.sound);
+  const [theme, setTheme] = useLocalStorage(STORAGE_KEYS.theme, "light", READERS.theme);
+  const history = useHistory();
+  const scenes = useScenes();
+  const customPresets = useCustomPresets();
 
   const size = BOARD_SIZES[sizeKey];
 
@@ -59,7 +57,12 @@ export default function Home() {
   const message = useProgramMessage(program);
   const board = useMemo(() => layoutMessage(message, size).board, [message, size]);
 
-  useFlutter(board, soundOn);
+  // As on /present: the board stays invisible until hydration has swapped in
+  // the stored program, then remounts (keyed below) already showing it — so a
+  // reload fades in the right content instead of re-rolling every cell from
+  // the server-rendered default.
+  const hydrated = useHydrated();
+  useFlutter(board, soundOn, hydrated);
 
   // The draft is laid out continuously to drive Activate state and feedback, but
   // never touches the displayed board until activation.
@@ -69,19 +72,9 @@ export default function Home() {
   );
   const canActivate = !boardsEqual(layout.board, board);
 
-  function remember(message: ActiveMessage) {
-    if (!message.text.trim()) return;
-    setHistory((previous) =>
-      [message, ...previous.filter((item) => !messagesEqual(item, message))].slice(
-        0,
-        HISTORY_LIMIT,
-      ),
-    );
-  }
-
   function commit(message: ActiveMessage, options?: { remember?: boolean }) {
     setProgram({ kind: "message", message });
-    if (options?.remember !== false) remember(message);
+    if (options?.remember !== false) history.remember(message);
   }
 
   // Freeze the board on whatever the live program is showing right now.
@@ -105,9 +98,15 @@ export default function Home() {
     commit(message);
   }
 
+  // Every preset, built in and custom: what Random draws from and what the
+  // rotation program cycles through.
+  const presetPool = useMemo(
+    () => [...PRESETS.map(presetMessage), ...customPresets.items.map((c) => c.message)],
+    [customPresets.items],
+  );
+
   function randomPreset() {
-    const pool = [...PRESETS.map(presetMessage), ...customPresets.map((c) => c.message)];
-    applyMessage(pool[Math.floor(Math.random() * pool.length)]);
+    applyMessage(presetPool[Math.floor(Math.random() * presetPool.length)]);
   }
 
   function shuffle() {
@@ -124,29 +123,6 @@ export default function Home() {
     );
   }
 
-  function addScene() {
-    if (!draft.trim()) return;
-    setScenes((previous) => [...previous, { text: draft, align, blockAlign, vAlign }]);
-  }
-
-  function moveScene(index: number, delta: -1 | 1) {
-    setScenes((previous) => {
-      const target = index + delta;
-      if (target < 0 || target >= previous.length) return previous;
-      const next = [...previous];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  }
-
-  function savePreset(label: string) {
-    if (!draft.trim()) return;
-    setCustomPresets((previous) => [
-      ...previous,
-      { id: crypto.randomUUID(), label, message: { text: draft, align, blockAlign, vAlign } },
-    ]);
-  }
-
   // Which chip a playing sequence is on: the displayed `message` is (by
   // reference) one of the running program's scenes, so its position is the
   // live index. Only highlight while the saved list still matches the running
@@ -154,8 +130,8 @@ export default function Home() {
   const liveIndex = program.kind === "sequence" ? program.scenes.indexOf(message) : -1;
   const scenesMatchProgram =
     program.kind === "sequence" &&
-    program.scenes.length === scenes.length &&
-    program.scenes.every((scene, index) => messagesEqual(scene, scenes[index]));
+    program.scenes.length === scenes.items.length &&
+    program.scenes.every((scene, index) => messagesEqual(scene, scenes.items[index]));
   const activeSceneIndex = scenesMatchProgram && liveIndex >= 0 ? liveIndex : null;
 
   async function copyJson(): Promise<boolean> {
@@ -169,52 +145,80 @@ export default function Home() {
 
   return (
     <div className="flex flex-1 items-center justify-center bg-black p-4 font-sans text-white sm:p-8">
-      <main className="flex w-full max-w-4xl flex-col items-center gap-6">
-        <Board state={board} theme={theme} className="w-full" />
-        <Composer
-          draft={draft}
-          onDraftChange={setDraft}
-          align={blockAlign}
-          onAlignChange={(value) => {
-            // One "Align" control drives both line alignment and block
-            // position; presets/history can still carry them independently.
-            setAlign(value);
-            setBlockAlign(value);
-          }}
-          vAlign={vAlign}
-          onVAlignChange={setVAlign}
-          onActivate={() => commit({ text: draft, align, blockAlign, vAlign })}
-          onClear={() => setDraft("")}
-          canActivate={canActivate}
-          layout={layout}
-        />
-        <BoardTools
-          onLoadMessage={applyMessage}
-          onRandom={randomPreset}
-          onShuffle={shuffle}
-          onCopyJson={copyJson}
+      <main className="flex w-full max-w-4xl flex-col gap-4">
+        <EditorHeader
           sizeKey={sizeKey}
           onSizeChange={setSizeKey}
           theme={theme}
           onToggleTheme={() => setTheme(theme === "light" ? "dark" : "light")}
           soundOn={soundOn}
           onToggleSound={() => setSoundOn(!soundOn)}
-          history={history}
-          onClearHistory={() => setHistory(EMPTY_HISTORY)}
-          program={program}
-          onActivateProgram={setProgram}
-          onStopProgram={stopProgram}
-          canSaveDraft={draft.trim().length > 0}
-          scenes={scenes}
-          activeSceneIndex={activeSceneIndex}
-          onAddScene={addScene}
-          onRemoveScene={(index) => setScenes((previous) => previous.filter((_, i) => i !== index))}
-          onMoveScene={moveScene}
-          onLoadScene={loadDraft}
-          customPresets={customPresets}
-          onSavePreset={savePreset}
-          onRemovePreset={(id) =>
-            setCustomPresets((previous) => previous.filter((preset) => preset.id !== id))
+          onShuffle={shuffle}
+          onCopyJson={copyJson}
+        />
+        <div
+          className={cn(
+            "w-full transition-opacity duration-700",
+            hydrated ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <Board
+            key={hydrated ? "client" : "server"}
+            state={board}
+            theme={theme}
+            autoAdvanceLabel={autoAdvanceLabel(program)}
+            className="w-full"
+          />
+        </div>
+        <LiveStatus program={program} onStop={stopProgram} />
+        <EditorTabs
+          value={tab}
+          onValueChange={setTab}
+          message={
+            <Composer
+              draft={draft}
+              onDraftChange={setDraft}
+              align={blockAlign}
+              onAlignChange={(value) => {
+                // One "Align" control drives both line alignment and block
+                // position; presets/history can still carry them independently.
+                setAlign(value);
+                setBlockAlign(value);
+              }}
+              vAlign={vAlign}
+              onVAlignChange={setVAlign}
+              onActivate={() => commit(draftMessage)}
+              onClear={() => setDraft("")}
+              canActivate={canActivate}
+              layout={layout}
+            />
+          }
+          live={
+            <LivePanel
+              program={program}
+              onActivateProgram={setProgram}
+              onStopProgram={stopProgram}
+              presetPool={presetPool}
+              scenes={scenes}
+              activeSceneIndex={activeSceneIndex}
+              canAddScene={draft.trim().length > 0}
+              onAddScene={() => scenes.add(draftMessage)}
+              onLoadScene={(scene) => {
+                // Jump to the composer so the loaded draft is visible.
+                loadDraft(scene);
+                setTab("message");
+              }}
+            />
+          }
+          library={
+            <LibraryPanel
+              onLoadMessage={applyMessage}
+              onRandom={randomPreset}
+              customPresets={customPresets}
+              canSaveDraft={draft.trim().length > 0}
+              onSavePreset={(label) => customPresets.save(label, draftMessage)}
+              history={history}
+            />
           }
         />
       </main>

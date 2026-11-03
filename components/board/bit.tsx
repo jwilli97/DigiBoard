@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import type { SlotOptions } from "slot-text";
 
 import { ColorChipBit } from "@/components/board/color-chip-bit";
@@ -59,21 +59,20 @@ export const Bit = memo(function Bit({
   // (either direction, or switches chips), carrying the glyph it was showing so
   // the roll continues from there. Text-to-text changes roll inside a mounted
   // SlotTextBit instead. Stays at 0 on first mount so the board doesn't roll in.
-  const prevValue = useRef(value);
+  // Updated during render, not in an effect, so the new value never commits
+  // under the old key for a frame (a chip flashing fully landed, or a text
+  // roll starting and then being remounted).
+  const [prevValue, setPrevValue] = useState(value);
   const [flip, setFlip] = useState<{ token: number; from: string }>({
     token: 0,
     from: " ",
   });
-  useEffect(() => {
-    const prev = prevValue.current;
-    prevValue.current = value;
-    if (prev !== value && (chip || isColorChip(prev))) {
-      setFlip((current) => ({
-        token: current.token + 1,
-        from: isSupportedChar(prev) ? prev : " ",
-      }));
+  if (prevValue !== value) {
+    setPrevValue(value);
+    if (chip || isColorChip(prevValue)) {
+      setFlip({ token: flip.token + 1, from: isSupportedChar(prevValue) ? prevValue : " " });
     }
-  }, [value, chip]);
+  }
 
   return (
     <div

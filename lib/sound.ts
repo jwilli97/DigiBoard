@@ -51,16 +51,19 @@ function getRunningContext(): AudioContext | null {
   return ctx;
 }
 
-/** Play a flutter of mechanical ticks spread across `durationMs`. */
-export function playFlutter(durationMs = 1100): void {
+/**
+ * Play a flutter of mechanical ticks starting after `delayMs` and running for
+ * `durationMs`, with the last tick landing at the end — as the final flap does.
+ */
+export function playFlutter(delayMs: number, durationMs: number): void {
   const ctx = getRunningContext();
   if (!ctx) return;
 
   const count = Math.max(6, Math.round(durationMs / 45));
-  const now = ctx.currentTime;
+  const start = ctx.currentTime + delayMs / 1000;
   for (let i = 0; i < count; i++) {
     const jitter = Math.random() * 0.012;
-    tick(ctx, now + (i * durationMs) / count / 1000 + jitter);
+    tick(ctx, start + (i * durationMs) / (count - 1) / 1000 + jitter);
   }
 }
 

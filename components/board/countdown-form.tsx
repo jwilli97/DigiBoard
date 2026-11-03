@@ -35,7 +35,14 @@ export function CountdownForm({ onActivate }: { onActivate: (program: Program) =
         onChange={(event) => setLabel(event.target.value)}
         className={`${FIELD} w-44 font-mono uppercase`}
       />
-      <Button type="submit" size="sm" variant="ghost" disabled={!target} className={GHOST}>
+      <Button
+        type="submit"
+        size="sm"
+        variant="ghost"
+        aria-label="Start countdown"
+        disabled={!target}
+        className={GHOST}
+      >
         Start
       </Button>
     </form>

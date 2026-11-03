@@ -48,6 +48,13 @@ interface BoardProps {
   state: BoardState;
   animation?: BoardAnimation;
   theme?: BoardTheme;
+  /**
+   * Set while a program advances the board on its own (e.g. "Clock"). The live
+   * region then announces that the program is running once, instead of
+   * re-reading the board every second or minute; the current board text stays
+   * in the page for reading on demand.
+   */
+  autoAdvanceLabel?: string;
   className?: string;
 }
 
@@ -63,6 +70,7 @@ export const Board = memo(function Board({
   state,
   animation,
   theme = "light",
+  autoAdvanceLabel,
   className,
 }: BoardProps) {
   const { rows, columns, cells } = state;
@@ -83,10 +91,20 @@ export const Board = memo(function Board({
         className,
       )}
     >
-      {/* Accessible reading of the board; announced when the message changes. */}
+      {/* Accessible reading of the board. The live region stays mounted and
+          live throughout — toggling aria-live alongside a content change gets
+          that change dropped — and only its text switches between the board
+          and a stable live-program notice. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {description ? `Board message: ${description}` : "Board is blank"}
+        {autoAdvanceLabel
+          ? `Live ${autoAdvanceLabel.toLowerCase()} running`
+          : description
+            ? `Board message: ${description}`
+            : "Board is blank"}
       </p>
+      {autoAdvanceLabel && (
+        <p className="sr-only">{description ? `Board shows: ${description}` : "Board is blank"}</p>
+      )}
       <div
         aria-hidden="true"
         className={cn(

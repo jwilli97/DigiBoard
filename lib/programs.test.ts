@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { COLOR_CHIPS } from "@/lib/cells";
 import type { ActiveMessage } from "@/lib/layout";
 import {
+  advancesOnItsOwn,
+  autoAdvanceLabel,
   nextTickAt,
   renderProgram,
   sequenceIndex,
@@ -199,5 +201,39 @@ describe("nextTickAt", () => {
         12_345,
       ),
     ).toBeNull();
+  });
+});
+
+describe("advancesOnItsOwn", () => {
+  it("is false for user-driven programs", () => {
+    expect(advancesOnItsOwn({ kind: "message", message: message("HI") })).toBe(false);
+    expect(
+      advancesOnItsOwn({ kind: "sequence", scenes: [message("A")], index: 0, advancedAt: 0 }),
+    ).toBe(false);
+  });
+
+  it("is true for programs that tick on a schedule", () => {
+    expect(advancesOnItsOwn({ kind: "clock", format: "12h" })).toBe(true);
+    expect(advancesOnItsOwn({ kind: "countdown", target: "2026-07-11T18:30" })).toBe(true);
+    expect(advancesOnItsOwn({ kind: "rotation", messages: [], intervalSeconds: 10 })).toBe(true);
+    expect(
+      advancesOnItsOwn({
+        kind: "sequence",
+        scenes: [message("A")],
+        index: 0,
+        advancedAt: 0,
+        intervalSeconds: 5,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("autoAdvanceLabel", () => {
+  it("names self-advancing programs only", () => {
+    expect(autoAdvanceLabel({ kind: "clock", format: "24h" })).toBe("Clock");
+    expect(autoAdvanceLabel({ kind: "message", message: message("HI") })).toBeUndefined();
+    expect(
+      autoAdvanceLabel({ kind: "sequence", scenes: [message("A")], index: 0, advancedAt: 0 }),
+    ).toBeUndefined();
   });
 });

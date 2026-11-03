@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { isSingleTick } from "@/components/board/use-flutter";
+import { flapWindow, isSingleTick } from "@/components/board/use-flutter";
 import { BOARD_SIZES } from "@/lib/board";
+import { BLANK_BIT, COLOR_CHIPS } from "@/lib/cells";
 import { layoutMessage } from "@/lib/layout";
 import { renderProgram, type Program } from "@/lib/programs";
 
@@ -39,5 +40,40 @@ describe("isSingleTick", () => {
     ).board;
     // 44:45 → 44:44 — the last digit steps one flap back.
     expect(isSingleTick(before, after)).toBe(true);
+  });
+});
+
+describe("flapWindow", () => {
+  const blank = { rows: 2, columns: 3, cells: [" ", " ", " ", " ", " ", " "] };
+  const withCell = (index: number, value: string) => ({
+    ...blank,
+    cells: blank.cells.map((cell, i) => (i === index ? value : cell)),
+  });
+
+  it("starts at the first changed cell's stagger and ends when the last one can land", () => {
+    // Bottom-right cell (diagonal 3) rolling from blank to M: 3 × 18ms stagger,
+    // then up to 15 flaps of 90ms.
+    expect(flapWindow(blank, withCell(5, "M"))).toEqual({ startMs: 54, endMs: 54 + 15 * 90 });
+  });
+
+  it("spans every changed cell, not just the first", () => {
+    const next = { ...blank, cells: ["M", " ", " ", " ", " ", "M"] };
+    expect(flapWindow(blank, next)).toEqual({ startMs: 0, endMs: 54 + 15 * 90 });
+  });
+
+  it("gives an adjacent-glyph step a single flap", () => {
+    expect(flapWindow(withCell(1, "4"), withCell(1, "5"))).toEqual({ startMs: 18, endMs: 18 });
+  });
+
+  it("ignores changes that don't visibly move a tile", () => {
+    expect(flapWindow(blank, withCell(2, BLANK_BIT))).toBeNull();
+    expect(flapWindow(blank, { rows: 1, columns: 3, cells: [" ", " ", " "] })).toBeNull();
+  });
+
+  it("rolls a chip in fully, but flips it back to text from blank", () => {
+    const chip = COLOR_CHIPS[0].char;
+    expect(flapWindow(blank, withCell(0, chip))).toEqual({ startMs: 0, endMs: 15 * 90 });
+    // A space sits one flap from A on the wheel — so chip → A is a single flap.
+    expect(flapWindow(withCell(0, chip), withCell(0, "A"))?.endMs).toBe(0);
   });
 });

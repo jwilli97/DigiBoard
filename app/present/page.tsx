@@ -3,24 +3,22 @@
 import { ChevronLeft, ChevronRight, Maximize, Minimize, PencilLine } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Board } from "@/components/board/board";
 import { useFlutter } from "@/components/board/use-flutter";
+import { useHydrated } from "@/components/board/use-hydrated";
 import { useLocalStorage } from "@/components/board/use-local-storage";
 import { useProgramMessage } from "@/components/board/use-program-message";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { BOARD_SIZES, type BoardSizeKey, type BoardTheme } from "@/lib/board";
+import { BOARD_SIZES } from "@/lib/board";
 import { layoutMessage } from "@/lib/layout";
-import { DEFAULT_PROGRAM, stepSequence, type Program } from "@/lib/programs";
-import { STORAGE_KEYS } from "@/lib/storage";
+import { autoAdvanceLabel, DEFAULT_PROGRAM, stepSequence } from "@/lib/programs";
+import { READERS, STORAGE_KEYS } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
 /** Chrome and cursor hide after this much pointer/key inactivity. */
 const IDLE_MS = 3000;
-
-/** No-op store subscription for the hydration flag below. */
-const emptySubscribe = () => () => {};
 
 /**
  * Hold a screen wake lock while the sign is visible, so a mounted display
@@ -98,24 +96,20 @@ function toggleFullscreen() {
  */
 export default function Present() {
   const router = useRouter();
-  const [program, setProgram] = useLocalStorage<Program>(STORAGE_KEYS.program, DEFAULT_PROGRAM);
-  const [sizeKey] = useLocalStorage<BoardSizeKey>(STORAGE_KEYS.size, "flagship");
-  const [theme] = useLocalStorage<BoardTheme>(STORAGE_KEYS.theme, "light");
-  const [soundOn] = useLocalStorage<boolean>(STORAGE_KEYS.sound, false);
+  const [program, setProgram] = useLocalStorage(STORAGE_KEYS.program, DEFAULT_PROGRAM, READERS.program);
+  const [sizeKey] = useLocalStorage(STORAGE_KEYS.size, "flagship", READERS.size);
+  const [theme] = useLocalStorage(STORAGE_KEYS.theme, "light", READERS.theme);
+  const [soundOn] = useLocalStorage(STORAGE_KEYS.sound, false, READERS.sound);
 
   const size = BOARD_SIZES[sizeKey];
   const message = useProgramMessage(program);
   const board = useMemo(() => layoutMessage(message, size).board, [message, size]);
 
   // The board renders only once hydration has swapped in the stored
-  // program/size/theme (the same render pass flips this flag), so a hard load
-  // fades in already showing the right content instead of flashing the
-  // server-rendered defaults and then re-rolling every cell.
-  const hydrated = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  // program/size/theme, so a hard load fades in already showing the right
+  // content instead of flashing the server-rendered defaults and then
+  // re-rolling every cell.
+  const hydrated = useHydrated();
 
   // Changes arrive from other tabs or program ticks; sound follows the shared
   // toggle, with the same only-when-flaps-move rule as the composer page.
@@ -186,7 +180,14 @@ export default function Present() {
         )}
         style={{ maxWidth: `${((90 * size.columns) / size.rows).toFixed(0)}dvh` }}
       >
-        {hydrated && <Board state={board} theme={theme} className="w-full" />}
+        {hydrated && (
+          <Board
+            state={board}
+            theme={theme}
+            autoAdvanceLabel={autoAdvanceLabel(program)}
+            className="w-full"
+          />
+        )}
       </div>
 
       {/* Edge tap zones step the sequence — the natural input on a mounted

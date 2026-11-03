@@ -143,6 +143,36 @@ export function renderProgram(program: Program, now: number): ActiveMessage {
   }
 }
 
+/** Display names for the live program kinds. */
+export const PROGRAM_LABELS: Record<Exclude<Program["kind"], "message">, string> = {
+  clock: "Clock",
+  countdown: "Countdown",
+  rotation: "Preset rotation",
+  sequence: "Sequence",
+};
+
+/**
+ * True when the program changes the board on its own schedule rather than in
+ * response to a user action — clocks, countdowns, rotations, timed sequences.
+ * Screen readers shouldn't have every such tick announced.
+ */
+export function advancesOnItsOwn(program: Program): boolean {
+  switch (program.kind) {
+    case "message":
+      return false;
+    case "sequence":
+      return program.intervalSeconds !== undefined;
+    default:
+      return true;
+  }
+}
+
+/** The program's label when it advances on its own, else undefined. */
+export function autoAdvanceLabel(program: Program): string | undefined {
+  if (program.kind === "message" || !advancesOnItsOwn(program)) return undefined;
+  return PROGRAM_LABELS[program.kind];
+}
+
 /** The next multiple of `step` strictly after `now`. */
 function boundary(now: number, step: number): number {
   return (Math.floor(now / step) + 1) * step;

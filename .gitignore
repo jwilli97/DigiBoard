@@ -47,6 +47,8 @@ next-env.d.ts
 
 # agent files
 .claude
+AGENTS.md
+CLAUDE.md
 
 # plans
 plans/
