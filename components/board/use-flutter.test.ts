@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flapWindow, isSingleTick } from "@/components/board/use-flutter";
+import { flapWindow, isSingleFlaps, isSingleTick } from "@/components/board/use-flutter";
 import { BOARD_SIZES } from "@/lib/board";
 import { BLANK_BIT, COLOR_CHIPS } from "@/lib/cells";
 import { layoutMessage } from "@/lib/layout";
@@ -75,5 +75,27 @@ describe("flapWindow", () => {
     expect(flapWindow(blank, withCell(0, chip))).toEqual({ startMs: 0, endMs: 15 * 90 });
     // A space sits one flap from A on the wheel — so chip → A is a single flap.
     expect(flapWindow(withCell(0, chip), withCell(0, "A"))?.endMs).toBe(0);
+  });
+});
+
+describe("isSingleFlaps", () => {
+  const chip = COLOR_CHIPS[0].char;
+  const row = (...cells: string[]) => ({ rows: 1, columns: cells.length, cells });
+
+  it("holds for one-flap cells on different diagonals", () => {
+    const span = flapWindow(row(chip, chip), row("A", "A"));
+    expect(span).toEqual({ startMs: 0, endMs: 18 });
+    expect(span && isSingleFlaps(span)).toBe(true);
+  });
+
+  it("fails as soon as any cell does a full roll", () => {
+    const span = flapWindow(row(" ", " "), row("M", " "));
+    expect(span && isSingleFlaps(span)).toBe(false);
+  });
+
+  it("holds across the largest board's stagger", () => {
+    const { rows, columns } = BOARD_SIZES.flagship;
+    const lastDiagonal = (rows - 1 + columns - 1) * 18;
+    expect(isSingleFlaps({ startMs: 0, endMs: lastDiagonal })).toBe(true);
   });
 });

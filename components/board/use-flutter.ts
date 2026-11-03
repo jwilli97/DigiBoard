@@ -72,6 +72,15 @@ export function flapWindow(
 }
 
 /**
+ * True when no cell in the window does a full roll. Any roll spans at least
+ * MAX_ROLL_STEPS flaps, longer than the stagger across the largest board, so a
+ * shorter window can only be single flaps.
+ */
+export function isSingleFlaps(span: { startMs: number; endMs: number }): boolean {
+  return span.endMs - span.startMs < MAX_ROLL_STEPS * FLAP_INTERVAL;
+}
+
+/**
  * Play the mechanical sound whenever the board's flaps actually move — whether
  * from a local activation, another tab, or a program tick. Changes made
  * entirely of adjacent-glyph ticks get a single click, matching their
@@ -99,9 +108,9 @@ export function useFlutter(board: BoardState, enabled: boolean, active = true) {
     if (!enabled || document.hidden || boardsEqual(previous, board)) return;
     const span = flapWindow(previous, board);
     if (!span) return;
-    // A zero-length window also means one flap (e.g. chip → A, which isn't a
-    // single tick by raw cell): a flutter would stack all its ticks into a pop.
-    if (isSingleTick(previous, board) || span.endMs === span.startMs) {
+    // Single flaps that aren't a single tick by raw cell (e.g. chip → A) also get
+    // a click: a flutter would stack all its ticks into a brief window and pop.
+    if (isSingleTick(previous, board) || isSingleFlaps(span)) {
       playClick(span.startMs);
       return;
     }
